@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>계산기</title>
+<style>
+  :root {
+    --bg: #f2f3f5; --panel: #ffffff; --text: #1c1e21; --muted: #6b7280;
+    --key: #e9ebee; --key-hover: #dcdfe4; --op: #dbe7ff; --op-text: #1d4ed8;
+    --eq: #2563eb; --eq-text: #ffffff; --danger: #fde2e2; --danger-text: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111315; --panel: #1b1e22; --text: #f3f4f6; --muted: #9ca3af;
+      --key: #2a2e34; --key-hover: #353a42; --op: #1e2f55; --op-text: #93b4ff;
+      --eq: #3b82f6; --eq-text: #ffffff; --danger: #4a1f1f; --danger-text: #fca5a5;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: var(--bg); color: var(--text);
+    font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    padding: 16px;
+  }
+  .calc {
+    width: 100%; max-width: 340px; background: var(--panel); border-radius: 20px;
+    padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,.12);
+  }
+  .screen { text-align: right; padding: 8px 6px 16px; min-height: 96px; }
+  .history { color: var(--muted); font-size: 15px; min-height: 22px; overflow: hidden; white-space: nowrap; }
+  .display {
+    font-size: 42px; font-weight: 600; line-height: 1.2; overflow: hidden; white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .display.small { font-size: 28px; }
+  .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  button {
+    font: inherit; font-size: 22px; height: 60px; border: 0; border-radius: 14px;
+    background: var(--key); color: var(--text); cursor: pointer;
+  }
+  button:hover { background: var(--key-hover); }
+  button:active { transform: scale(.97); }
+  button:focus-visible { outline: 3px solid var(--eq); outline-offset: 2px; }
+  .op { background: var(--op); color: var(--op-text); font-weight: 600; }
+  .op.active { outline: 2px solid var(--op-text); }
+  .eq { background: var(--eq); color: var(--eq-text); font-weight: 600; }
+  .clear { background: var(--danger); color: var(--danger-text); }
+  .wide { grid-column: span 2; }
+  .hint { margin-top: 14px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main class="calc">
+  <div class="screen">
+    <div class="history" id="history"></div>
+    <div class="display" id="display" aria-live="polite">0</div>
+  </div>
+  <div class="keys">
+    <button class="clear" data-act="clear">C</button>
+    <button data-act="back" aria-label="한 글자 지우기">⌫</button>
+    <button data-act="percent">%</button>
+    <button class="op" data-op="/">÷</button>
+
+    <button data-num="7">7</button>
+    <button data-num="8">8</button>
+    <button data-num="9">9</button>
+    <button class="op" data-op="*">×</button>
+
+    <button data-num="4">4</button>
+    <button data-num="5">5</button>
+    <button data-num="6">6</button>
+    <button class="op" data-op="-">−</button>
+
+    <button data-num="1">1</button>
+    <button data-num="2">2</button>
+    <button data-num="3">3</button>
+    <button class="op" data-op="+">+</button>
+
+    <button class="wide" data-num="0">0</button>
+    <button data-act="dot">.</button>
+    <button class="eq" data-act="equals">=</button>
+  </div>
+  <div class="hint">키보드로도 입력할 수 있습니다 · Enter는 =, Esc는 지우기</div>
+</main>
+
+<script>
+(function () {
+  var display = document.getElementById('display');
+  var history = document.getElementById('history');
+  var symbols = { '+': '+', '-': '−', '*': '×', '/': '÷' };
+
+  var current = '0';     // 지금 입력 중인 숫자
+  var previous = null;   // 앞에서 입력한 숫자
+  var operator = null;   // 선택한 연산
+  var fresh = true;      // 다음 숫자 입력이 화면을 새로 시작하는지
+  var error = false;
+
+  function format(value) {
+    if (!isFinite(value)) return '오류';
+    var rounded = Math.round(value * 1e10) / 1e10;
+    var text = String(rounded);
+    if (text.length > 14) text = rounded.toPrecision(10).replace(/\.?0+(e|$)/, '$1');
+    return text;
+  }
+
+  function withCommas(text) {
+    if (text === '오류' || text.indexOf('e') !== -1) return text;
+    var parts = text.split('.');
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return parts.join('.');
+  }
+
+  function render() {
+    var shown = withCommas(current);
+    display.textContent = shown;
+    display.classList.toggle('small', shown.length > 11);
+    history.textContent = previous !== null && operator
+      ? withCommas(format(previous)) + ' ' + symbols[operator]
+      : '';
+    document.querySelectorAll('.op').forEach(function (button) {
+      button.classList.toggle('active', fresh && button.dataset.op === operator);
+    });
+  }
+
+  function reset() {
+    current = '0'; previous = null; operator = null; fresh = true; error = false;
+  }
+
+  function compute(a, b, op) {
+    if (op === '+') return a + b;
+    if (op === '-') return a - b;
+    if (op === '*') return a * b;
+    if (op === '/') return b === 0 ? NaN : a / b;
+    return b;
+  }
+
+  function inputDigit(digit) {
+    if (error) reset();
+    if (fresh) { current = digit; fresh = false; }
+    else if (current === '0') current = digit;
+    else if (current.replace(/[-.]/g, '').length < 14) current += digit;
+  }
+
+  function inputDot() {
+    if (error) reset();
+    if (fresh) { current = '0.'; fresh = false; }
+    else if (current.indexOf('.') === -1) current += '.';
+  }
+
+  function chooseOperator(op) {
+    if (error) return;
+    if (operator && !fresh) {
+      var result = compute(previous, parseFloat(current), operator);
+      if (!isFinite(result)) { showError(); return; }
+      previous = result;
+      current = format(result);
+    } else if (previous === null || !operator) {
+      previous = parseFloat(current);
+    }
+    operator = op;
+    fresh = true;
+  }
+
+  function equals() {
+    if (error || !operator || previous === null) return;
+    var result = compute(previous, parseFloat(current), operator);
+    if (!isFinite(result)) { showError(); return; }
+    current = format(result);
+    previous = null; operator = null; fresh = true;
+  }
+
+  function showError() {
+    reset();
+    current = '오류';
+    error = true;
+  }
+
+  function backspace() {
+    if (error) { reset(); return; }
+    if (fresh) return;
+    current = current.length > 1 ? current.slice(0, -1) : '0';
+    if (current === '-' || current === '') current = '0';
+  }
+
+  function percent() {
+    if (error) return;
+    current = format(parseFloat(current) / 100);
+    fresh = false;
+  }
+
+  document.querySelector('.keys').addEventListener('click', function (event) {
+    var button = event.target.closest('button');
+    if (!button) return;
+    if (button.dataset.num) inputDigit(button.dataset.num);
+    else if (button.dataset.op) chooseOperator(button.dataset.op);
+    else if (button.dataset.act === 'dot') inputDot();
+    else if (button.dataset.act === 'equals') equals();
+    else if (button.dataset.act === 'clear') reset();
+    else if (button.dataset.act === 'back') backspace();
+    else if (button.dataset.act === 'percent') percent();
+    render();
+  });
+
+  document.addEventListener('keydown', function (event) {
+    var key = event.key;
+    if (key >= '0' && key <= '9') inputDigit(key);
+    else if (key === '.') inputDot();
+    else if (key === '+' || key === '-' || key === '*' || key === '/') chooseOperator(key);
+    else if (key === 'Enter' || key === '=') { event.preventDefault(); equals(); }
+    else if (key === 'Escape') reset();
+    else if (key === 'Backspace') backspace();
+    else if (key === '%') percent();
+    else return;
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
